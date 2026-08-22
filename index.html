@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dodge the Monster</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: #0b1020;
+    color: white;
+    font-family: Arial, sans-serif;
+    overflow: hidden;
+  }
+  .wrap {
+    width: min(95vw, 900px);
+    text-align: center;
+  }
+  h1 { margin: 0 0 10px; }
+  .top {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+    font-weight: bold;
+  }
+  select, button {
+    border: 0;
+    border-radius: 8px;
+    padding: 9px 14px;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  #game {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background:
+      linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px),
+      #151b2f;
+    background-size: 35px 35px;
+    border: 3px solid #46517a;
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 15px 50px rgba(0,0,0,.4);
+  }
+  .player, .monster {
+    position: absolute;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+  }
+  .player {
+    width: 28px; height: 28px;
+    background: #4ade80;
+    box-shadow: 0 0 18px rgba(74,222,128,.8);
+  }
+  .monster {
+    width: 38px; height: 38px;
+    background: #ef4444;
+    box-shadow: 0 0 20px rgba(239,68,68,.75);
+  }
+  .monster::before, .monster::after {
+    content: "";
+    position: absolute;
+    top: 10px;
+    width: 7px; height: 7px;
+    background: white;
+    border-radius: 50%;
+  }
+  .monster::before { left: 8px; }
+  .monster::after { right: 8px; }
+  #overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: rgba(0,0,0,.65);
+    z-index: 5;
+  }
+  .card {
+    background: #202842;
+    padding: 25px;
+    border-radius: 16px;
+    width: min(90%, 400px);
+  }
+  .card h2 { margin-top: 0; }
+  #restart {
+    background: #4ade80;
+    color: #07130b;
+    margin-top: 10px;
+  }
+  .hint { opacity: .8; font-size: 14px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>👹 Dodge the Monster</h1>
+
+  <div class="top">
+    <div>Score: <span id="score">0.0</span>s</div>
+    <label>
+      Difficulty:
+      <select id="difficulty">
+        <option value="low">Low</option>
+        <option value="medium" selected>Medium</option>
+        <option value="high">High</option>
+        <option value="extreme">Extreme</option>
+      </select>
+    </label>
+  </div>
+
+  <div id="game">
+    <div class="player" id="player"></div>
+    <div class="monster" id="monster"></div>
+
+    <div id="overlay">
+      <div class="card">
+        <h2 id="message">Ready?</h2>
+        <p id="finalScore">Use WASD or Arrow Keys to move.</p>
+        <button id="restart">Start Game</button>
+        <div class="hint">Survive as long as possible!</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const game = document.getElementById("game");
+const playerEl = document.getElementById("player");
+const monsterEl = document.getElementById("monster");
+const scoreEl = document.getElementById("score");
+const difficultyEl = document.getElementById("difficulty");
+const overlay = document.getElementById("overlay");
+const message = document.getElementById("message");
+const finalScore = document.getElementById("finalScore");
+const restart = document.getElementById("restart");
+
+const settings = {
+  low:     { player: 270, monster: 72,  acceleration: 0.02 },
+  medium:  { player: 250, monster: 105, acceleration: 0.035 },
+  high:    { player: 235, monster: 145, acceleration: 0.05 },
+  extreme: { player: 225, monster: 190, acceleration: 0.075 }
+};
+
+let keys = {};
+let running = false;
+let lastTime = 0;
+let startTime = 0;
+let score = 0;
+let monsterSpeed = 105;
+
+let player = { x: 100, y: 100 };
+let monster = { x: 700, y: 300 };
+
+document.addEventListener("keydown", e => {
+  const key = e.key.toLowerCase();
+  if (["w","a","s","d","arrowup","arrowdown","arrowleft","arrowright"].includes(key)) {
+    keys[key] = true;
+    e.preventDefault();
+  }
+  if (!running && e.key === "Enter") startGame();
+});
+
+document.addEventListener("keyup", e => {
+  keys[e.key.toLowerCase()] = false;
+});
+
+restart.addEventListener("click", startGame);
+
+function randomPosition(margin = 50) {
+  return {
+    x: margin + Math.random() * (game.clientWidth - margin * 2),
+    y: margin + Math.random() * (game.clientHeight - margin * 2)
+  };
+}
+
+function startGame() {
+  const s = settings[difficultyEl.value];
+  player = randomPosition(60);
+
+  // Put monster away from player.
+  do {
+    monster = randomPosition(60);
+  } while (distance(player, monster) < 250);
+
+  monsterSpeed = s.monster;
+  score = 0;
+  scoreEl.textContent = "0.0";
+  running = true;
+  startTime = performance.now();
+  lastTime = startTime;
+  overlay.style.display = "none";
+  requestAnimationFrame(loop);
+}
+
+function distance(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function update(dt) {
+  const s = settings[difficultyEl.value];
+
+  let dx = 0, dy = 0;
+  if (keys["w"] || keys["arrowup"]) dy -= 1;
+  if (keys["s"] || keys["arrowdown"]) dy += 1;
+  if (keys["a"] || keys["arrowleft"]) dx -= 1;
+  if (keys["d"] || keys["arrowright"]) dx += 1;
+
+  if (dx || dy) {
+    const len = Math.hypot(dx, dy);
+    dx /= len; dy /= len;
+    player.x += dx * s.player * dt;
+    player.y += dy * s.player * dt;
+  }
+
+  const halfP = 14;
+  player.x = Math.max(halfP, Math.min(game.clientWidth - halfP, player.x));
+  player.y = Math.max(halfP, Math.min(game.clientHeight - halfP, player.y));
+
+  // Monster gradually becomes faster.
+  monsterSpeed += s.acceleration * dt * 60;
+
+  const mx = player.x - monster.x;
+  const my = player.y - monster.y;
+  const len = Math.hypot(mx, my) || 1;
+  monster.x += (mx / len) * monsterSpeed * dt;
+  monster.y += (my / len) * monsterSpeed * dt;
+
+  score = (performance.now() - startTime) / 1000;
+  scoreEl.textContent = score.toFixed(1);
+
+  if (distance(player, monster) < 29) gameOver();
+}
+
+function draw() {
+  playerEl.style.left = player.x + "px";
+  playerEl.style.top = player.y + "px";
+  monsterEl.style.left = monster.x + "px";
+  monsterEl.style.top = monster.y + "px";
+}
+
+function loop(now) {
+  if (!running) return;
+  const dt = Math.min((now - lastTime) / 1000, 0.035);
+  lastTime = now;
+  update(dt);
+  draw();
+  if (running) requestAnimationFrame(loop);
+}
+
+function gameOver() {
+  running = false;
+  message.textContent = "💀 Game Over!";
+  finalScore.textContent = `You survived ${score.toFixed(1)} seconds.`;
+  restart.textContent = "Play Again";
+  overlay.style.display = "flex";
+}
+
+// Keep objects inside the game if the browser is resized.
+window.addEventListener("resize", () => {
+  player.x = Math.min(player.x, game.clientWidth - 14);
+  player.y = Math.min(player.y, game.clientHeight - 14);
+  monster.x = Math.min(monster.x, game.clientWidth - 19);
+  monster.y = Math.min(monster.y, game.clientHeight - 19);
+  draw();
+});
+
+draw();
+</script>
+</body>
+</html>
